@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logs de facturas</title>
+<meta name="claude:search" content="Herramienta oscura en azul y blanco que recibe un .zip o .rar con XML de facturas electrónicas CA4XML y genera una línea de log por documento. Muestra el resultado en una caja de texto para copiar o descargar como .txt, y un detalle de los XML con error, repetidos o vacíos.">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--blue:#1e63d6;--blue2:#0b2a66;--sky:#14305f;--bg:#07122a;--card:#0e1c3b;--card2:#0b1832;--ink:#f3f7ff;--mut:#9fb2d4;--line:#1f3561;--lblue:#7db4ff;--bad:#ff8a80;--badbg:rgba(255,138,128,.14);--warn:#ffc266;--warnbg:rgba(255,194,102,.14);--ok:#7fdca5;--okbg:rgba(127,220,165,.12)}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;min-height:100vh;display:flex;flex-direction:column}
+.wrap{width:100%;max-width:1000px;margin:0 auto;padding:0 20px}
+code{font:13px ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+
+header{background:linear-gradient(160deg,#081e4d,#1650b8 75%);color:#fff;padding:44px 0 36px}
+h1{font:700 clamp(32px,5vw,46px)/1.05 Inter,sans-serif;margin:0 0 10px;letter-spacing:-.02em}
+header p{margin:0 0 26px;color:#cfe0fb;max-width:62ch}
+header code{background:rgba(255,255,255,.14);color:#fff;padding:2px 7px;border-radius:6px}
+
+#drop{position:relative;display:flex;align-items:center;gap:20px;padding:26px 28px;background:var(--card);color:var(--ink);border-radius:16px;border:2px dashed #4f86e0;cursor:pointer;box-shadow:0 10px 30px rgba(0,8,30,.45);transition:border-color .15s,transform .15s}
+#drop:hover,#drop.on{border-color:var(--lblue);transform:translateY(-1px)}
+#drop svg{flex:none;width:56px;height:56px;color:var(--lblue)}
+#drop strong{display:block;font-size:20px;line-height:1.25}
+#drop span{color:var(--mut);font-size:15px}
+#drop .pick{margin-left:auto;flex:none;background:var(--blue);color:#fff;font-weight:600;padding:11px 18px;border-radius:10px}
+#drop input{position:absolute;opacity:0;width:1px;height:1px}
+#drop:focus-within{outline:3px solid #fff;outline-offset:3px}
+.status{display:flex;align-items:center;gap:14px;margin-top:18px;min-height:24px}
+#estado{font-weight:600;color:#fff}
+#estado.err{color:#ffd2d2}
+.bar{flex:1;height:6px;background:rgba(255,255,255,.2);border-radius:3px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:#fff;transition:width .2s}
+
+main{flex:1;padding:28px 0 40px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;margin-bottom:22px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.3)}
+.head{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
+h2{margin:0;font:600 18px Inter,sans-serif}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:10px 18px;border-radius:10px;border:1px solid var(--blue);background:var(--blue);color:#fff;cursor:pointer}
+button.sec{background:transparent;color:var(--lblue);border-color:#3a63a8}
+button:hover:not(:disabled){filter:brightness(1.08)}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--lblue);outline-offset:2px}
+
+.stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+.stat{padding:16px 18px;border-left:1px solid var(--line)}
+.stat:first-child{border-left:0;background:var(--sky)}
+.stat b{display:block;font:700 30px/1.15 Inter,sans-serif;color:var(--ink)}
+.stat:first-child b{color:var(--lblue)}
+.stat span{color:var(--mut);font-size:14px}
+.stat.e.on b{color:var(--bad)}
+.stat.w.on b{color:var(--warn)}
+
+textarea{display:block;width:100%;min-height:340px;resize:vertical;border:0;margin:0;padding:16px 18px;font:13px/1.65 ui-monospace,Consolas,monospace;background:var(--card2);color:var(--ink);white-space:pre;overflow-wrap:normal}
+textarea:focus{outline:none}
+textarea::placeholder{color:#6f84aa}
+
+.grupo{padding:6px 18px 16px;border-top:1px solid var(--line)}
+.head+.grupo{border-top:0}
+h3{display:flex;align-items:center;gap:10px;margin:12px 0 10px;font:600 16px Inter,sans-serif}
+.badge{font:700 13px Inter,sans-serif;padding:2px 10px;border-radius:999px;background:var(--sky);color:var(--lblue)}
+.e .badge.on{background:var(--badbg);color:var(--bad)}
+.w .badge.on{background:var(--warnbg);color:var(--warn)}
+.nada{margin:0;color:var(--ok);background:var(--okbg);padding:8px 12px;border-radius:8px;font-size:15px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;color:var(--mut);padding:8px 10px;border-bottom:1px solid var(--line)}
+td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+.grupo.e td:nth-child(2){color:var(--bad)}
+.scroll{overflow-x:auto}
+
+details{padding:4px 18px}
+summary{font-weight:600;cursor:pointer;min-height:48px;display:flex;align-items:center}
+details ul{padding-left:20px;margin:0 0 16px;color:var(--mut)}
+details li{margin-bottom:8px}
+details b{color:var(--ink)}
+details code{background:var(--sky);padding:1px 6px;border-radius:5px;color:var(--ink)}
+
+footer{background:#050d1f;border-top:1px solid var(--line);color:#cfe0fb;text-align:center;padding:22px 16px;font-size:15px}
+footer b{color:var(--lblue)}
+
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stat{border-left:0;border-top:1px solid var(--line)}.stat:first-child{grid-column:1/-1;border-top:0}}
+@media(max-width:560px){#drop{flex-direction:column;text-align:center}#drop .pick{margin:0}header{padding-top:32px}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack tr:last-child{border-bottom:0}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6em;margin-inline-start:-6.5em;color:var(--mut);font-weight:600}}
+@media(prefers-reduced-motion:reduce){.bar i,#drop{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Logs de facturas</h1>
+    <p>Sube un .zip o .rar con los XML de CA4XML y obtén una línea por documento: <code>OK|RUT|Tipo|Folio|Fecha|RUT receptor|URL|</code></p>
+    <label id="drop" for="arch">
+      <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14 6h26l12 12v40H14z"/><path d="M40 6v12h12"/><path d="M28 10v4m0 4v4m0 4v4"/><rect x="24" y="32" width="8" height="10" rx="2"/>
+      </svg>
+      <div>
+        <strong>Acá sube el .zip o .rar</strong>
+        <span>Arrastra el archivo aquí o haz clic para elegirlo</span>
+      </div>
+      <span class="pick">Elegir archivo</span>
+      <input id="arch" type="file" accept=".zip,.rar">
+    </label>
+    <div class="status">
+      <div id="estado" role="status"></div>
+      <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="wrap">
+    <section class="card" id="stats" hidden>
+      <div class="stats">
+        <div class="stat"><b id="sDoc">0</b><span>líneas generadas</span></div>
+        <div class="stat"><b id="sXml">0</b><span>XML leídos</span></div>
+        <div class="stat w" id="cVac"><b id="sVac">0</b><span>vacíos</span></div>
+        <div class="stat w" id="cDup"><b id="sDup">0</b><span>repetidos</span></div>
+        <div class="stat e" id="cErr"><b id="sErr">0</b><span>con error</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="head">
+        <h2>Resultado</h2>
+        <div class="btns">
+          <button id="copiar" disabled>Copiar texto</button>
+          <button id="bajar" class="sec" disabled hidden>Descargar .txt</button>
+        </div>
+      </div>
+      <textarea id="salida" readonly spellcheck="false" aria-label="Resultado" placeholder="Aquí aparecerán los logs, uno por documento, separados por una línea en blanco."></textarea>
+    </section>
+
+    <section class="card" id="detalle" hidden>
+      <div class="head">
+        <h2>Detalle de la revisión</h2>
+        <div class="btns"><button id="copiarDet" class="sec">Copiar detalle</button></div>
+      </div>
+      <div class="grupo e">
+        <h3>XML con error <span class="badge" id="bErr">0</span></h3>
+        <div id="gErr"></div>
+      </div>
+      <div class="grupo w">
+        <h3>Repetidos <span class="badge" id="bDup">0</span></h3>
+        <div id="gDup"></div>
+      </div>
+      <div class="grupo w">
+        <h3>Vacíos <span class="badge" id="bVac">0</span></h3>
+        <div id="gVac"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <details>
+        <summary>Limitaciones de esta página</summary>
+        <ul>
+          <li><b>Todo ocurre en tu navegador.</b> El archivo no se sube a ningún servidor: no queda guardado y nadie más lo ve. Si cierras la pestaña, el resultado se pierde (cópialo antes).</li>
+          <li><b>Tamaño.</b> Probado con 1.000 XML (un .zip/.rar de 6 MB): tarda 1 a 2 segundos. Con decenas de miles o un comprimido de cientos de MB puede ponerse lento o trabar la pestaña, porque todo se descomprime en la memoria del PC; en ese caso divídelo en varios archivos.</li>
+          <li><b>Un archivo a la vez.</b> Si subes otro, reemplaza el resultado anterior.</li>
+          <li><b>No lee</b> RAR con contraseña, RAR dividido en partes (.part1.rar, .r00), .7z, ni .zip o .rar que vengan dentro de otro.</li>
+          <li>Solo se leen archivos que terminan en <code>.xml</code>, en cualquier carpeta dentro del comprimido. Los XML vacíos (0 bytes) se omiten.</li>
+          <li>Si a un XML le falta un dato (por ejemplo la URL de custodium), no se genera su línea y aparece en "XML con error".</li>
+          <li>Si dos XML corresponden al mismo documento (mismo tipo y folio, por ejemplo una copia "(1)"), se deja una sola línea y el otro aparece en "Repetidos".</li>
+          <li>Siempre escribe <code>OK</code> y el RUT emisor fijo, igual que el log de ejemplo, aunque haya fallado el envío a la impresora.</li>
+          <li>Si el botón Descargar no aparece, usa Copiar y pega en el Bloc de notas.</li>
+          <li>Necesita un navegador actual (Chrome, Edge o Firefox).</li>
+        </ul>
+      </details>
+    </section>
+  </div>
+</main>
+
+<footer>Creado por <b>kakoppp</b> --- besos papá</footer>
+
+<script>/*LIBS*/</script>
+<script>
+{
+const RUT = '96718630-9';
+const CAMPOS = ['TipoDTE', 'Folio', 'FchEmis', 'RUTRecep'];
+const SEP = '\r\n\r\n';
+const WASM_B64 = '/*WASM*/';
+
+const $ = id => document.getElementById(id);
+const drop = $('drop'), inp = $('arch'), estado = $('estado'), prog = $('prog'),
+      salida = $('salida'), copiar = $('copiar'), bajar = $('bajar'), stats = $('stats'), detalle = $('detalle');
+let downloads = null;
+let texto = '', textoDet = '';
+
+const dec = new TextDecoder('windows-1252');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function setEstado(t, err) { estado.textContent = t; estado.className = err ? 'err' : ''; }
+function setProg(f) { prog.style.width = Math.round(f * 100) + '%'; }
+
+function extraer(bytes) {
+  const doc = new DOMParser().parseFromString(dec.decode(bytes), 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('XML mal formado o incompleto');
+  const d = {};
+  for (const c of CAMPOS) {
+    const el = doc.getElementsByTagNameNS('*', c)[0];
+    if (el && el.textContent.trim()) d[c] = el.textContent.trim();
+  }
+  for (const it of doc.getElementsByTagNameNS('*', 'item')) {
+    if (it.getAttribute('name') === 'custodium-uri' && it.textContent.trim()) { d.url = it.textContent.trim(); break; }
+  }
+  const faltan = CAMPOS.concat('url').filter(c => !d[c]).map(c => c === 'url' ? 'custodium-uri' : c);
+  if (faltan.length) throw new Error('Falta ' + faltan.join(', '));
+  return d;
+}
+
+function esXml(n) { return /\.xml$/i.test(n) && !/(^|\/)__MACOSX\//.test(n); }
+function nombre(n) { return n.split(/[\\/]/).pop(); }
+
+async function leerZip(buf) {
+  const zip = await Libs.JSZip.loadAsync(buf);
+  const out = [];
+  const ents = Object.values(zip.files).filter(f => !f.dir && esXml(f.name));
+  let i = 0;
+  for (const f of ents) {
+    out.push({ name: f.name, data: await f.async('uint8array') });
+    setProg(++i / ents.length * 0.5);
+  }
+  return out;
+}
+
+function b64ToBuf(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u.buffer; }
+
+async function leerRar(buf) {
+  const ex = await Libs.createExtractorFromData({ wasmBinary: b64ToBuf(WASM_B64), data: buf });
+  const { files } = ex.extract({ files: h => !h.flags.directory && esXml(h.name) });
+  const out = [];
+  for (const f of files) {
+    if (f.fileHeader.flags.encrypted) throw new Error('el RAR tiene contraseña');
+    out.push({ name: f.fileHeader.name, data: f.extraction || new Uint8Array(0) });
+  }
+  setProg(0.5);
+  return out;
+}
+
+function tabla(cols, filas) {
+  if (!filas.length) return '<p class="nada">Ninguno ✓</p>';
+  return '<div class="scroll"><table class="stack"><thead><tr>' + cols.map(c => '<th>' + esc(c) + '</th>').join('') +
+    '</tr></thead><tbody>' + filas.map(f => '<tr>' + f.map((v, i) => '<td data-l="' + esc(cols[i]) + '">' + esc(v) + '</td>').join('') + '</tr>').join('') +
+    '</tbody></table></div>';
+}
+
+function mostrarDetalle(errs, dups, vacs) {
+  $('gErr').innerHTML = tabla(['Archivo', 'Error'], errs);
+  $('gDup').innerHTML = tabla(['Archivo', 'Documento', 'Igual a'], dups);
+  $('gVac').innerHTML = tabla(['Archivo'], vacs);
+  for (const [id, n] of [['bErr', errs.length], ['bDup', dups.length], ['bVac', vacs.length]]) {
+    $(id).textContent = n; $(id).classList.toggle('on', n > 0);
+  }
+  const sec = (t, filas) => t + ' (' + filas.length + ')\r\n' + (filas.length ? filas.map(f => '  ' + f.join(' | ')).join('\r\n') : '  Ninguno');
+  textoDet = [sec('XML CON ERROR', errs), sec('REPETIDOS', dups), sec('VACIOS', vacs)].join('\r\n\r\n');
+  detalle.hidden = false;
+}
+
+async function procesar(file) {
+  salida.value = ''; texto = ''; stats.hidden = detalle.hidden = true;
+  copiar.disabled = bajar.disabled = true; setProg(0);
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  if (ext !== 'zip' && ext !== 'rar') { setEstado('El archivo debe ser .zip o .rar', true); return; }
+  setEstado('Leyendo ' + file.name + '…');
+  let xmls;
+  try {
+    const buf = await file.arrayBuffer();
+    xmls = ext === 'zip' ? await leerZip(buf) : await leerRar(buf);
+  } catch (e) {
+    setEstado('No se pudo abrir el ' + ext.toUpperCase() + ': ' + (e && e.message || e), true); return;
+  }
+  if (!xmls.length) { setEstado('No hay archivos .xml dentro de ' + file.name, true); return; }
+
+  const lineas = new Map();
+  const errs = [], dups = [], vacs = [];
+  xmls.sort((a, b) => a.name.localeCompare(b.name));
+  for (let i = 0; i < xmls.length; i++) {
+    const x = xmls[i], n = nombre(x.name);
+    if (!x.data.length) { vacs.push([n]); continue; }
+    try {
+      const d = extraer(x.data);
+      const key = d.TipoDTE + '_' + d.Folio;
+      const linea = ['OK', RUT, d.TipoDTE, d.Folio, d.FchEmis, d.RUTRecep, d.url].join('|') + '|';
+      if (lineas.has(key)) { dups.push([n, 'Tipo ' + d.TipoDTE + ', folio ' + d.Folio, lineas.get(key).file]); continue; }
+      lineas.set(key, { linea, file: n });
+    } catch (e) { errs.push([n, e.message]); }
+    if (i % 50 === 0) { setProg(0.5 + i / xmls.length * 0.5); await new Promise(r => setTimeout(r)); }
+  }
+  setProg(1);
+  const orden = [...lineas.entries()].sort((a, b) => {
+    const [ta, fa] = a[0].split('_').map(Number), [tb, fb] = b[0].split('_').map(Number);
+    return ta - tb || fa - fb;
+  });
+  texto = orden.map(e => e[1].linea).join(SEP);
+  salida.value = texto;
+  const n = lineas.size;
+  copiar.disabled = bajar.disabled = n === 0;
+  for (const [id, v] of [['sDoc', n], ['sXml', xmls.length], ['sVac', vacs.length], ['sDup', dups.length], ['sErr', errs.length]]) $(id).textContent = v;
+  $('cVac').classList.toggle('on', vacs.length > 0);
+  $('cDup').classList.toggle('on', dups.length > 0);
+  $('cErr').classList.toggle('on', errs.length > 0);
+  stats.hidden = false;
+  mostrarDetalle(errs, dups, vacs);
+  setEstado(errs.length ? 'Listo, con ' + errs.length + ' XML con error (ver detalle)' : 'Listo: ' + file.name, errs.length > 0);
+}
+
+inp.addEventListener('change', () => { if (inp.files[0]) procesar(inp.files[0]); inp.value = ''; });
+drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('on'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('on'));
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) procesar(f); });
+
+async function copiarTexto(btn, t, label) {
+  try { await navigator.clipboard.writeText(t); btn.textContent = 'Copiado ✓'; }
+  catch { btn.textContent = 'No se pudo copiar'; }
+  setTimeout(() => btn.textContent = label, 2500);
+}
+copiar.addEventListener('click', () => copiarTexto(copiar, texto, 'Copiar texto'));
+$('copiarDet').addEventListener('click', e => copiarTexto(e.currentTarget, textoDet, 'Copiar detalle'));
+
+bajar.addEventListener('click', async () => {
+  const hoy = new Date(), p = n => String(n).padStart(2, '0');
+  const fn = 'logs_' + hoy.getFullYear() + '-' + p(hoy.getMonth() + 1) + '-' + p(hoy.getDate()) + '.txt';
+  const blob = new Blob([texto + '\r\n'], { type: 'text/plain' });
+  if (!downloads) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = fn;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    return;
+  }
+  try { await downloads.save({ filename: fn, data: blob }); }
+  catch (e) { setEstado('No se descargó (' + (e && e.message || e) + '). Usa Copiar texto.', true); }
+});
+
+if (!(window.claude && claude.use)) {
+  bajar.hidden = false;
+} else {
+  claude.use('downloads').then(d => { if (d) { downloads = d; bajar.hidden = false; } }).catch(() => {});
+}
+}
+</script>
+</body>
+</html>
