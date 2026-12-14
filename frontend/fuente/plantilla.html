@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Logs de facturas</title>
-<meta name="claude:search" content="Herramienta oscura en azul y blanco que recibe un .zip o .rar con XML de facturas electrónicas CA4XML y genera una línea de log por documento. Muestra el resultado en una caja de texto para copiar o descargar como .txt, un .txt por documento para descargar uno a uno o todos en .zip, y un detalle de los XML con error, repetidos o vacíos.">
+<meta name="claude:search" content="Herramienta oscura en azul y blanco que recibe un .zip, un .rar o archivos .xml sueltos con XML de facturas electrónicas CA4XML y genera una línea de log por documento. Muestra el resultado en una caja de texto para copiar o descargar como .txt, un .txt por documento para descargar uno a uno o todos en .zip, y un detalle de los XML con error, repetidos o vacíos.">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -102,17 +102,17 @@ footer b{color:var(--lblue)}
 <header>
   <div class="wrap">
     <h1>Logs de facturas</h1>
-    <p>Sube un .zip o .rar con los XML de CA4XML y obtén una línea por documento: <code>OK|RUT|Tipo|Folio|Fecha|RUT receptor|URL|</code></p>
+    <p>Sube un .zip o .rar con los XML de CA4XML, o un archivo .xml suelto, y obtén una línea por documento: <code>OK|RUT|Tipo|Folio|Fecha|RUT receptor|URL|</code></p>
     <label id="drop" for="arch">
       <svg viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M14 6h26l12 12v40H14z"/><path d="M40 6v12h12"/><path d="M28 10v4m0 4v4m0 4v4"/><rect x="24" y="32" width="8" height="10" rx="2"/>
       </svg>
       <div>
-        <strong>Acá sube el .zip o .rar</strong>
-        <span>Arrastra el archivo aquí o haz clic para elegirlo</span>
+        <strong>Acá sube el .zip, .rar o archivo unitario de XML</strong>
+        <span>Arrastra el archivo aquí o haz clic para elegirlo (puedes elegir varios .xml a la vez)</span>
       </div>
       <span class="pick">Elegir archivo</span>
-      <input id="arch" type="file" accept=".zip,.rar">
+      <input id="arch" type="file" accept=".zip,.rar,.xml" multiple>
     </label>
     <div class="status">
       <div id="estado" role="status"></div>
@@ -178,7 +178,7 @@ footer b{color:var(--lblue)}
         <ul>
           <li><b>Todo ocurre en tu navegador.</b> El archivo no se sube a ningún servidor: no queda guardado y nadie más lo ve. Si cierras la pestaña, el resultado se pierde (cópialo antes).</li>
           <li><b>Tamaño.</b> Probado con 1.000 XML (un .zip/.rar de 6 MB): tarda 1 a 2 segundos. Con decenas de miles o un comprimido de cientos de MB puede ponerse lento o trabar la pestaña, porque todo se descomprime en la memoria del PC; en ese caso divídelo en varios archivos.</li>
-          <li><b>Un archivo a la vez.</b> Si subes otro, reemplaza el resultado anterior.</li>
+          <li><b>Un .zip o .rar a la vez</b>, o uno o varios .xml sueltos juntos (no mezclados con un comprimido). Si subes otra cosa, reemplaza el resultado anterior.</li>
           <li><b>No lee</b> RAR con contraseña, RAR dividido en partes (.part1.rar, .r00), .7z, ni .zip o .rar que vengan dentro de otro.</li>
           <li>Solo se leen archivos que terminan en <code>.xml</code>, en cualquier carpeta dentro del comprimido. Los XML vacíos (0 bytes) se omiten.</li>
           <li>Si a un XML le falta un dato (por ejemplo la URL de custodium), no se genera su línea y aparece en "XML con error".</li>
@@ -279,20 +279,34 @@ function mostrarDetalle(errs, dups, vacs) {
   detalle.hidden = false;
 }
 
-async function procesar(file) {
+const extDe = f => (f.name.split('.').pop() || '').toLowerCase();
+
+async function procesar(entrada) {
+  const files = [...entrada];
+  if (!files.length) return;
   salida.value = ''; texto = ''; docs = []; lista.textContent = ''; stats.hidden = detalle.hidden = indiv.hidden = true;
   copiar.disabled = bajar.disabled = true; setProg(0);
-  const ext = (file.name.split('.').pop() || '').toLowerCase();
-  if (ext !== 'zip' && ext !== 'rar') { setEstado('El archivo debe ser .zip o .rar', true); return; }
-  setEstado('Leyendo ' + file.name + '…');
+  const comp = files.filter(f => extDe(f) === 'zip' || extDe(f) === 'rar');
+  const sueltos = files.filter(f => extDe(f) === 'xml');
+  if (comp.length + sueltos.length !== files.length || comp.length > 1 || (comp.length && sueltos.length)) {
+    setEstado('Sube un .zip, un .rar, o uno o varios archivos .xml', true); return;
+  }
+  const file = comp[0];
+  const origen = file ? file.name : sueltos.length === 1 ? sueltos[0].name : sueltos.length + ' archivos XML';
+  setEstado('Leyendo ' + origen + '…');
   let xmls;
   try {
-    const buf = await file.arrayBuffer();
-    xmls = ext === 'zip' ? await leerZip(buf) : await leerRar(buf);
+    if (file) {
+      const buf = await file.arrayBuffer();
+      xmls = extDe(file) === 'zip' ? await leerZip(buf) : await leerRar(buf);
+    } else {
+      xmls = await Promise.all(sueltos.map(async f => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) })));
+      setProg(0.5);
+    }
   } catch (e) {
-    setEstado('No se pudo abrir el ' + ext.toUpperCase() + ': ' + (e && e.message || e), true); return;
+    setEstado('No se pudo abrir ' + origen + ': ' + (e && e.message || e), true); return;
   }
-  if (!xmls.length) { setEstado('No hay archivos .xml dentro de ' + file.name, true); return; }
+  if (!xmls.length) { setEstado('No hay archivos .xml dentro de ' + origen, true); return; }
 
   const lineas = new Map();
   const errs = [], dups = [], vacs = [];
@@ -326,13 +340,13 @@ async function procesar(file) {
   $('cErr').classList.toggle('on', errs.length > 0);
   stats.hidden = false;
   mostrarDetalle(errs, dups, vacs);
-  setEstado(errs.length ? 'Listo, con ' + errs.length + ' XML con error (ver detalle)' : 'Listo: ' + file.name, errs.length > 0);
+  setEstado(errs.length ? 'Listo, con ' + errs.length + ' XML con error (ver detalle)' : 'Listo: ' + origen, errs.length > 0);
 }
 
-inp.addEventListener('change', () => { if (inp.files[0]) procesar(inp.files[0]); inp.value = ''; });
+inp.addEventListener('change', () => { procesar(inp.files); inp.value = ''; });
 drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('on'); });
 drop.addEventListener('dragleave', () => drop.classList.remove('on'));
-drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('on'); const f = e.dataTransfer.files[0]; if (f) procesar(f); });
+drop.addEventListener('drop', e => { e.preventDefault(); drop.classList.remove('on'); procesar(e.dataTransfer.files); });
 
 async function copiarTexto(btn, t, label) {
   try { await navigator.clipboard.writeText(t); btn.textContent = 'Copiado ✓'; }

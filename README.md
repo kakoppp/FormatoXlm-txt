@@ -6,7 +6,7 @@ Genera una línea de log por cada XML de CA4XML:
 
 ## frontend/ (la página web)
 - `index.html`: la página lista. **Es el único archivo que hay que subir** (GitHub Pages, Netlify, etc.).
-  Lee .zip y .rar en el navegador y entrega todas las líneas juntas, y además un .txt por documento
+  Lee .zip, .rar o archivos .xml sueltos en el navegador y entrega todas las líneas juntas, y además un .txt por documento
   (descarga uno a uno o todos en un .zip).
 - `fuente/`: las piezas para rearmarla. Si cambias `plantilla.html`, ejecuta:
 
