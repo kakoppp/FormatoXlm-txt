@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Logs de facturas</title>
-<meta name="claude:search" content="Herramienta oscura en azul y blanco que recibe un .zip o .rar con XML de facturas electrónicas CA4XML y genera una línea de log por documento. Muestra el resultado en una caja de texto para copiar o descargar como .txt, y un detalle de los XML con error, repetidos o vacíos.">
+<meta name="claude:search" content="Herramienta oscura en azul y blanco que recibe un .zip o .rar con XML de facturas electrónicas CA4XML y genera una línea de log por documento. Muestra el resultado en una caja de texto para copiar o descargar como .txt, un .txt por documento para descargar uno a uno o todos en .zip, y un detalle de los XML con error, repetidos o vacíos.">
 <meta name="color-scheme" content="dark">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -72,6 +72,15 @@ td{padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top;overf
 tr:last-child td{border-bottom:0}
 .grupo.e td:nth-child(2){color:var(--bad)}
 .scroll{overflow-x:auto}
+.lista{max-height:540px;overflow-y:auto}
+.item{display:flex;align-items:center;gap:14px;padding:10px 18px;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item .n{flex:none;width:2.6em;color:var(--mut);font-size:14px;text-align:right}
+.item .t{flex:1}
+.item b{display:block;font-weight:600}
+.item code{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--mut);font-size:12px}
+.item button{flex:none;min-height:40px;padding:8px 14px;font-size:14px}
+.nota{margin:0;padding:10px 18px;color:var(--mut);font-size:14px;border-bottom:1px solid var(--line)}
 
 details{padding:4px 18px}
 summary{font-weight:600;cursor:pointer;min-height:48px;display:flex;align-items:center}
@@ -135,6 +144,15 @@ footer b{color:var(--lblue)}
       <textarea id="salida" readonly spellcheck="false" aria-label="Resultado" placeholder="Aquí aparecerán los logs, uno por documento, separados por una línea en blanco."></textarea>
     </section>
 
+    <section class="card" id="indiv" hidden>
+      <div class="head">
+        <h2>Un .txt por documento <span class="badge" id="bInd">0</span></h2>
+        <div class="btns"><button id="zipTodo">Descargar todos (.zip)</button></div>
+      </div>
+      <p class="nota">Cada línea del resultado como archivo aparte, con el nombre <code>TipoDTE_Folio.txt</code>.</p>
+      <div class="lista" id="lista"></div>
+    </section>
+
     <section class="card" id="detalle" hidden>
       <div class="head">
         <h2>Detalle de la revisión</h2>
@@ -166,7 +184,8 @@ footer b{color:var(--lblue)}
           <li>Si a un XML le falta un dato (por ejemplo la URL de custodium), no se genera su línea y aparece en "XML con error".</li>
           <li>Si dos XML corresponden al mismo documento (mismo tipo y folio, por ejemplo una copia "(1)"), se deja una sola línea y el otro aparece en "Repetidos".</li>
           <li>Siempre escribe <code>OK</code> y el RUT emisor fijo, igual que el log de ejemplo, aunque haya fallado el envío a la impresora.</li>
-          <li>Si el botón Descargar no aparece, usa Copiar y pega en el Bloc de notas.</li>
+          <li>Los .txt por documento tienen exactamente el formato del log de ejemplo (una línea, sin salto de línea al final). "Descargar todos" los entrega juntos en un .zip.</li>
+          <li>Si los botones de descarga no funcionan, usa Copiar y pega en el Bloc de notas.</li>
           <li>Necesita un navegador actual (Chrome, Edge o Firefox).</li>
         </ul>
       </details>
@@ -186,9 +205,9 @@ const WASM_B64 = '/*WASM*/';
 
 const $ = id => document.getElementById(id);
 const drop = $('drop'), inp = $('arch'), estado = $('estado'), prog = $('prog'),
-      salida = $('salida'), copiar = $('copiar'), bajar = $('bajar'), stats = $('stats'), detalle = $('detalle');
+      salida = $('salida'), copiar = $('copiar'), bajar = $('bajar'), stats = $('stats'), detalle = $('detalle'), indiv = $('indiv'), lista = $('lista');
 let downloads = null;
-let texto = '', textoDet = '';
+let texto = '', textoDet = '', docs = [];
 
 const dec = new TextDecoder('windows-1252');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -261,7 +280,7 @@ function mostrarDetalle(errs, dups, vacs) {
 }
 
 async function procesar(file) {
-  salida.value = ''; texto = ''; stats.hidden = detalle.hidden = true;
+  salida.value = ''; texto = ''; docs = []; lista.textContent = ''; stats.hidden = detalle.hidden = indiv.hidden = true;
   copiar.disabled = bajar.disabled = true; setProg(0);
   const ext = (file.name.split('.').pop() || '').toLowerCase();
   if (ext !== 'zip' && ext !== 'rar') { setEstado('El archivo debe ser .zip o .rar', true); return; }
@@ -297,6 +316,8 @@ async function procesar(file) {
   });
   texto = orden.map(e => e[1].linea).join(SEP);
   salida.value = texto;
+  docs = orden.map(([key, v]) => ({ fn: key + '.txt', linea: v.linea }));
+  mostrarIndiv();
   const n = lineas.size;
   copiar.disabled = bajar.disabled = n === 0;
   for (const [id, v] of [['sDoc', n], ['sXml', xmls.length], ['sVac', vacs.length], ['sDup', dups.length], ['sErr', errs.length]]) $(id).textContent = v;
@@ -321,10 +342,35 @@ async function copiarTexto(btn, t, label) {
 copiar.addEventListener('click', () => copiarTexto(copiar, texto, 'Copiar texto'));
 $('copiarDet').addEventListener('click', e => copiarTexto(e.currentTarget, textoDet, 'Copiar detalle'));
 
-bajar.addEventListener('click', async () => {
-  const hoy = new Date(), p = n => String(n).padStart(2, '0');
-  const fn = 'logs_' + hoy.getFullYear() + '-' + p(hoy.getMonth() + 1) + '-' + p(hoy.getDate()) + '.txt';
-  const blob = new Blob([texto + '\r\n'], { type: 'text/plain' });
+function hoyStr() { const h = new Date(), p = n => String(n).padStart(2, '0'); return h.getFullYear() + '-' + p(h.getMonth() + 1) + '-' + p(h.getDate()); }
+
+function mostrarIndiv() {
+  lista.innerHTML = docs.map((d, i) =>
+    '<div class="item"><span class="n">' + (i + 1) + '</span><div class="t"><b>' + esc(d.fn) + '</b><code>' + esc(d.linea) + '</code></div>' +
+    '<button class="sec" data-i="' + i + '">Descargar</button></div>').join('');
+  $('bInd').textContent = docs.length;
+  indiv.hidden = docs.length === 0;
+}
+
+lista.addEventListener('click', e => {
+  const b = e.target.closest('button[data-i]');
+  if (!b) return;
+  const d = docs[+b.dataset.i];
+  guardar(d.fn, new Blob([d.linea + '\r'], { type: 'text/plain' }));
+});
+
+$('zipTodo').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  btn.disabled = true; btn.textContent = 'Armando .zip…';
+  try {
+    const zip = new Libs.JSZip();
+    for (const d of docs) zip.file(d.fn, d.linea + '\r');
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+    await guardar('logs_' + hoyStr() + '.zip', blob);
+  } finally { btn.disabled = false; btn.textContent = 'Descargar todos (.zip)'; }
+});
+
+async function guardar(fn, blob) {
   if (!downloads) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = fn;
@@ -334,7 +380,9 @@ bajar.addEventListener('click', async () => {
   }
   try { await downloads.save({ filename: fn, data: blob }); }
   catch (e) { setEstado('No se descargó (' + (e && e.message || e) + '). Usa Copiar texto.', true); }
-});
+}
+
+bajar.addEventListener('click', () => guardar('logs_' + hoyStr() + '.txt', new Blob([texto + '\r\n'], { type: 'text/plain' })));
 
 if (!(window.claude && claude.use)) {
   bajar.hidden = false;
